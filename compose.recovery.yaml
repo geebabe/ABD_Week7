@@ -1,0 +1,33 @@
+services:
+  db-recovery:
+    image: postgres:16.6-alpine
+    container_name: week7_db_recovery
+    environment:
+      POSTGRES_USER: ${REC_PGUSER:-labuser}
+      POSTGRES_PASSWORD: ${REC_PGPASSWORD:-labpass}
+      POSTGRES_DB: ${REC_PGDATABASE:-txlab_recovery}
+    ports:
+      - "127.0.0.1:${REC_PGPORT:-54330}:5432"
+    command:
+      - "postgres"
+      - "-c"
+      - "fsync=on"
+      - "-c"
+      - "synchronous_commit=on"
+      - "-c"
+      - "full_page_writes=on"
+      - "-c"
+      - "log_checkpoints=on"
+      - "-c"
+      - "log_line_prefix=%m [%p] "
+    volumes:
+      - w7_recovery_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${REC_PGUSER:-labuser} -d ${REC_PGDATABASE:-txlab_recovery}"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  w7_recovery_data:
+    name: w7_recovery_data
