@@ -1,0 +1,94 @@
+name: Week 7 TransactionLab CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  starter-and-homework-env:
+    name: Starter & Clean Release Checks (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install homework-only dependencies
+        run: pip install -r requirements-homework.txt
+
+      - name: Verify starter imports without requiring finished TODOs
+        run: python -m pytest tests/smoke -v
+
+      - name: Verify notebooks have stripped outputs
+        run: |
+          python -c "
+          import json, pathlib
+          for p in sorted(pathlib.Path('lab').glob('*.ipynb')):
+              nb = json.loads(p.read_text(encoding='utf-8'))
+              for i, c in enumerate(nb['cells']):
+                  if c.get('cell_type') == 'code':
+                      assert c.get('outputs') == [], f'{p} cell {i} has cached outputs'
+                      assert c.get('execution_count') is None, f'{p} cell {i} has execution_count'
+          print('All notebooks clean.')
+          "
+
+  postgres-integration:
+    name: PostgreSQL 16 Experiments & Notebooks (Python 3.12)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16.6-alpine
+        env:
+          POSTGRES_USER: labuser
+          POSTGRES_PASSWORD: labpass
+          POSTGRES_DB: txlab
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U labuser -d txlab"
+          --health-interval=2s
+          --health-timeout=3s
+          --health-retries=20
+
+    env:
+      LAB_PGHOST: 127.0.0.1
+      LAB_PGPORT: "5432"
+      LAB_PGUSER: labuser
+      LAB_PGPASSWORD: labpass
+      LAB_PGDATABASE: txlab
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install lab dependencies
+        run: pip install -r requirements.txt
+
+      - name: Verify setup fingerprint
+        run: python setup/verify_setup.py
+
+      - name: Run D1-D3 PostgreSQL integration regressions
+        run: python -m pytest tests/integration/test_d1_d3_postgres.py -v
+
+      - name: Execute lab notebooks 00-03 against PostgreSQL 16
+        run: |
+          python -c "
+          import nbformat
+          from nbclient import NotebookClient
+          from pathlib import Path
+          for name in ['00_setup.ipynb', '01_atomicity.ipynb', '02_isolation.ipynb', '03_locking.ipynb']:
+              p = Path('lab') / name
+              nb = nbformat.read(p, as_version=4)
+              NotebookClient(nb, timeout=60, kernel_name='python3', resources={'metadata': {'path': str(Path('lab').resolve())}}).execute()
+              print('Executed OK:', name)
+          "
