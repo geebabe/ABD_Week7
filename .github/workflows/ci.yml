@@ -26,17 +26,21 @@ jobs:
       - name: Verify starter imports without requiring finished TODOs
         run: python -m pytest tests/smoke -v
 
-      - name: Verify notebooks have stripped outputs
+      - name: Verify notebooks have stripped outputs and valid syntax
         run: |
           python -c "
-          import json, pathlib
-          for p in sorted(pathlib.Path('lab').glob('*.ipynb')):
+          import ast, json, pathlib
+          notebooks = [
+              pathlib.Path('ADB_Lab_Transactions_Locking_Recovery_Walkthrough.ipynb'),
+          ] + sorted(pathlib.Path('lab').glob('*.ipynb'))
+          for p in notebooks:
               nb = json.loads(p.read_text(encoding='utf-8'))
               for i, c in enumerate(nb['cells']):
                   if c.get('cell_type') == 'code':
                       assert c.get('outputs') == [], f'{p} cell {i} has cached outputs'
                       assert c.get('execution_count') is None, f'{p} cell {i} has execution_count'
-          print('All notebooks clean.')
+                      ast.parse(''.join(c.get('source', [])))
+          print('All notebooks clean and syntactically valid.')
           "
 
   postgres-integration:
@@ -79,6 +83,29 @@ jobs:
 
       - name: Run D1-D3 PostgreSQL integration regressions
         run: python -m pytest tests/integration/test_d1_d3_postgres.py -v
+
+      - name: Execute Colab Walkthrough notebook against PostgreSQL 16
+        env:
+          WEEK7_D4_FALLBACK: "1"
+        run: |
+          python -c "
+          import nbformat
+          from nbclient import NotebookClient
+          from pathlib import Path
+          nb = nbformat.read('ADB_Lab_Transactions_Locking_Recovery_Walkthrough.ipynb', as_version=4)
+          NotebookClient(nb, timeout=60, kernel_name='python3', allow_errors=True, resources={'metadata': {'path': str(Path.cwd().resolve())}}).execute()
+          todo_errors = 0
+          for idx, cell in enumerate(nb.cells):
+              if cell.cell_type != 'code':
+                  continue
+              src = cell.source
+              for out in cell.outputs:
+                  if out.get('output_type') == 'error':
+                      assert out.get('ename') == 'NotImplementedError' and 'TODO' in src, f'Unexpected error in cell {idx}: {out}'
+                      todo_errors += 1
+          assert todo_errors == 5, f'Expected 5 TODO NotImplementedError cells, got {todo_errors}'
+          print('Executed Walkthrough OK against PostgreSQL 16 (5 intentional TODO placeholders verified).')
+          "
 
       - name: Execute lab notebooks 00-03 against PostgreSQL 16
         run: |
