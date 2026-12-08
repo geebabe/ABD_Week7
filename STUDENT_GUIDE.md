@@ -3,21 +3,22 @@
 
 *Reading: Ramakrishnan & Gehrke, Chapters 16–18 · University of Edinburgh ADBS Week 7 (Lectures 19–21)*
 
-This guide covers the Google Colab classroom walkthrough ([`ADB_Lab_Transactions_Locking_Recovery_Walkthrough.ipynb`](ADB_Lab_Transactions_Locking_Recovery_Walkthrough.ipynb)), the standalone Python homework (`H1`–`H3` + Reflection), public self-checks, grading, and troubleshooting.
+This guide accompanies the classroom walkthrough slides ([`Lab Walkthrough - Transactions, Locking & Recovery.pptx`](Lab%20Walkthrough%20-%20Transactions,%20Locking%20&%20Recovery.pptx)), the Google Colab notebook ([`ADB_Lab_Transactions_Locking_Recovery_Walkthrough.ipynb`](ADB_Lab_Transactions_Locking_Recovery_Walkthrough.ipynb)), and the standalone Python homework (`H1`–`H3` + Reflection). Keep it open alongside the slides and notebook.
 
 ---
 
 ## 1. Laboratory Overview and Structure
 
-| Part | Topic | Environment | Activities | Questions / Deliverable |
-| :--- | :--- | :--- | :--- | :--- |
-| **Part 0 · Setup** | Environment & `CHECK` constraint | Google Colab (CPU) | Run setup once, verify `WEEK7-SETUP` | — |
-| **Part 1 · Transactions** | Atomicity (`D1`) & Lost Updates (`D2`) | Google Colab (CPU) | `TODO 1`–`TODO 3` | `Q1`–`Q4` |
-| **Part 2 · Locking** | Blocking, Deadlocks & Ordering (`D3`) | Google Colab (CPU) | `TODO 4` | `Q5`–`Q6` |
-| **Part 3 · Recovery** | WAL & Immediate Crash (`D4`) | Google Colab (CPU) | `TODO 5` | `Q7`–`Q8` |
-| **Part 4 · Homework** | `H1`–`H3` + Written Reflection | **Standalone Python + `pytest`** | Implement 3 modules + reflection | `homework/*.py`, `answers/reflection.md` |
+| Part | Slides | Topic | Environment | In-Lab / Homework Work | Questions / Deliverable |
+| :--- | :---: | :--- | :--- | :--- | :--- |
+| **Part 0 · Setup** | Slides 1–2 | Environment & `CHECK` constraint | Google Colab (CPU) | Run setup once, verify `WEEK7-SETUP` | — |
+| **Part 1 · Transactions** | Slides 3–4 | Atomicity (`D1`), Lost Updates (`D2`) & Conflicts | Google Colab (CPU) | `TODO 1`–`TODO 3` | `Q1`–`Q4` |
+| **Part 2 · Locking** | Slides 5–6 | `S`/`X` Locks, Blocking, Deadlocks & Ordering (`D3`) | Google Colab (CPU) | `TODO 4` | `Q5`–`Q6` |
+| **Part 3 · Recovery** | Slides 7–8 | WAL Rules, Immediate Crash (`D4`) & `STEAL`/`FORCE` | Google Colab (CPU) | `TODO 5` | `Q7`–`Q8` |
+| **Part 4 · Homework** | Slide 9 | `H1`–`H3` + Written Reflection | **Standalone Python + `pytest`** | Implement 3 modules + reflection | `homework/*.py`, `answers/reflection.md` |
 
-> **Important:** You do **not** need PostgreSQL or Docker for the assessed homework (`H1`–`H3` and `answers/reflection.md`). Only the classroom demonstrations (`D1`–`D4`) use PostgreSQL 16.
+> **Slides vs. Colab Notebook (At a Glance):**  
+> Slides 3–8 introduce core concepts using textbook bank examples (`£100` transfer vs. `6%` interest) and simplified pseudocode (`conflicts()`, `can_grant()`, `resolve()`, `undo()`). In this lab, you observe those exact mechanisms live on **PostgreSQL 16** (`D1`–`D4`, `TODO 1`–`5`, `Q1`–`Q8`) and then implement the full algorithms in standalone Python (`H1`–`H3`). You do **not** need PostgreSQL or Docker for the assessed homework.
 
 ---
 
@@ -28,11 +29,11 @@ You only need a web browser and a Google account for the classroom walkthrough.
 1. Open the **Open in Colab** badge in [`README.md`](README.md) for [`ADB_Lab_Transactions_Locking_Recovery_Walkthrough.ipynb`](ADB_Lab_Transactions_Locking_Recovery_Walkthrough.ipynb).
 2. Confirm **Runtime → Change runtime type** is set to **CPU** (no GPU or Google Drive mounting is required).
 3. Select **File → Save a copy in Drive** before making any edits so your work is saved.
-4. Follow the **Predict → Implement → Run → Observe → Explain** loop for each experiment:
-   - Read the **Predict** prompt before running a cell.
-   - Replace the `TODO` placeholder where instructed (`TODO 1`–`TODO 5`).
-   - Execute the code cell with **Shift+Enter**.
-   - Inspect the balances, timelines, or PostgreSQL logs, then type your answer in the **Your response** cell (`Q1`–`Q8`).
+4. Follow the **Predict → Implement → Run → Observe → Explain** loop (Slide 2 & Slide 9):
+   - **Predict** what will happen *before* running each code cell (a reasoned prediction you later explain is worth far more than guessing after seeing the output).
+   - **Implement** the `TODO` placeholder where instructed (`TODO 1`–`TODO 5`).
+   - **Run** cells top to bottom with **Shift+Enter**, one at a time.
+   - **Observe & Explain** the balances, timelines, or PostgreSQL logs in your **Your response** cell (`Q1`–`Q8`).
 
 ### Optional Local Fallback (Docker + PostgreSQL 16)
 
@@ -59,9 +60,12 @@ Run the collapsed **Part 0: One-Time Environment & PostgreSQL 16 Setup (Run Once
 
 ---
 
-## 4. Classroom Walkthrough Modules & Five TODOs
+## 4. Classroom Walkthrough Modules, Slides & Five TODOs
 
-### Part 1 · Transactions and Serializability (`D1` & `D2`)
+### Part 1 · Transactions and Serializability (`Slides 3–4` ↔ `D1`, `D2` & `H1`)
+
+**Slide Connection (`Slides 3–4`):**  
+Slide 3 shows how two valid programs interleaved (`T1` transfer and `T2` interest) lose money (`£2114` instead of `£2120`), using lecture operation notation such as `R1(A)` and `W2(B)`. Slide 4 defines a **conflict** (two operations from **different transactions**, on the **same object**, with **at least one write**) and states the core theorem: a schedule is **conflict serializable** if and only if its conflict precedence graph is **acyclic**.
 
 - **D1 — Atomicity (`Run 1a`, `1b`, `1c`):**
   - Run `1a` executes with `autocommit=True` and simulates a crash between debiting `A` and crediting `B`, violating the `SUM(balance) = 3000` invariant even though `balance >= 0` holds per row.
@@ -70,24 +74,36 @@ Run the collapsed **Part 0: One-Time Environment & PostgreSQL 16 Setup (Run Once
   - **Questions:** Answer **`Q1`** (Run `1a` autocommit vs. `CHECK`) and **`Q2`** (`1b` vs. `1c` visibility and durability).
 
 - **D2 — Isolation & Lost Updates (`D2a` & `Repair 1`):**
-  - `D2a` runs two concurrent `READ COMMITTED` transactions (`T1`: `A -> B` `100`, `T2`: `A -> C` `200`) using stale Python `SELECT` values, producing a lost update (`total = 3100`).
+  - `D2a` reproduces Slide 3's interleaving anomaly in PostgreSQL 16 under `READ COMMITTED` (`T1`: `A -> B` `100`, `T2`: `A -> C` `200`, schedule `R1(A), R2(A), W1(A), W2(A)`), producing `total = 3100` and the precedence cycle `T1 <-> T2`.
   - **`TODO 3` (`d2_t2_relative_update`):** Update `A` and `C` for `T2` directly inside SQL using relative balance arithmetic rather than computing balances beforehand in Python.
+  - **Homework Link (`H1`):** Instead of the simplified `conflicts()` snippet on Slide 4, you implement the full conflict precedence graph builder and serializability checker in `homework/hw1_serializability.py`.
   - **Questions:** Answer **`Q3`** (`D2a` conflicting operations and precedence graph cycle) and **`Q4`** (why relative SQL updates fix the single-row lost update under `READ COMMITTED`, and why they cannot enforce cross-row invariants read earlier in Python).
 
-### Part 2 · Locking and Deadlocks (`D3`)
+### Part 2 · Locking and Deadlocks (`Slides 5–6` ↔ `D3` & `H2`)
+
+**Slide Connection (`Slides 5–6`):**  
+Slide 5 presents the `S`/`X` lock compatibility matrix (`S + S` compatible; any `X` conflicts), compares `none`, `2PL`, and `Strict 2PL`, and illustrates **cascading aborts** when `T2` reads uncommitted data from `T1`. Slide 6 models a waits-for graph (`Ti -> Tj` when `Ti` waits for `Tj`'s lock) and compares deadlock detection against **Wait-Die** (*old waits for young*) and **Wound-Wait** (*young waits for old*).
+
+> **PostgreSQL 16 vs. Textbook 2PL (Important):**  
+> Unlike textbook `2PL`, PostgreSQL's plain `SELECT` uses **MVCC snapshots** rather than acquiring `S`-locks, so dirty reads and cascading aborts never occur. However, `UPDATE` and `SELECT ... FOR UPDATE` acquire exclusive row locks and hold them until `COMMIT`/`ROLLBACK` (mirroring Strict 2PL write locking), and PostgreSQL resolves cycles via **deadlock detection** (`SQLSTATE 40P01`) rather than Wait-Die or Wound-Wait.
 
 - **D3 Stages 1 & 2 — Blocking vs. Deadlock:**
-  - Stage 1 shows unidirectional blocking (`T2` waits for `T1` on row `A`) via `pg_stat_activity` / `pg_locks`.
-  - Stage 2 completes a circular wait (`T1` requests `B` while `T2` holds `B` and waits for `A`), triggering PostgreSQL's deadlock detector (`SQLSTATE 40P01`) and server log `DETAIL:`.
+  - Stage 1 shows unidirectional blocking (`T2 -> T1` on row `A`) via `pg_stat_activity` / `pg_locks`.
+  - Stage 2 completes a circular wait (`T1 <-> T2` when `T1` requests `B` while `T2` holds `B` and waits for `A`), triggering PostgreSQL's deadlock detector (`SQLSTATE 40P01`) and server log `DETAIL:`.
 - **D3 Stage 3 — Deadlock Prevention:**
   - **`TODO 4` (`d3_lock_accounts_sorted`):** Acquire row locks (`FOR UPDATE`) on `src` and `dst` in a consistent canonical ascending `account_id` order before updating.
+  - **Homework Link (`H2`):** Instead of Slide 5–6's `can_grant()` and `resolve()` helpers, you implement waits-for graph SCC detection (`find_cyclic_sccs`) and deterministic victim selection (`detect_deadlocks`) in `homework/hw2_deadlock.py`.
   - **Questions:** Answer **`Q5`** (blocking vs. deadlock and victim selection) and **`Q6`** (why canonical ordering prevents cycles and what assumption it requires).
 
-### Part 3 · WAL and Crash Recovery (`D4`)
+### Part 3 · WAL and Crash Recovery (`Slides 7–8` ↔ `D4` & `H3`)
+
+**Slide Connection (`Slides 7–8`):**  
+Slide 7 contrasts durable storage (**disk pages** and **stable log**) against volatile memory (**buffer pool** and **unflushed log tail**) and states the two WAL rules: **(1) Log before data** and **(2) Log before commit**, using `<Txn, Obj, old, new>` notation. Slide 8 outlines three recovery phases—**Analysis** (winners vs. losers), forward **Redo**, and backward **Undo**—alongside the 2×2 `STEAL / NO-STEAL` × `FORCE / NO-FORCE` matrix.
 
 - **D4 — Immediate Shutdown & WAL Recovery:**
-  - PostgreSQL enforces Write-Ahead Logging (`fsync=on`, `synchronous_commit=on`) and undergoes an unclean crash (`pg_ctl stop -m immediate`, simulating `SIGKILL`).
+  - PostgreSQL enforces both WAL rules (`fsync=on`, `synchronous_commit=on`) and undergoes an unclean crash (`pg_ctl stop -m immediate`, simulating `SIGKILL`).
   - **`TODO 5` (`d4_commit_policy`):** Finalize `T1` cleanly before the crash, then execute `T2` without committing (`commit=False`).
+  - **PostgreSQL 16 vs. Homework `H3`:** On restart, PostgreSQL replays the WAL forward (`redo starts at ...`) to recover committed `T1`, while uncommitted `T2` is hidden automatically by MVCC (`xmin`/`pg_xact`) without a crash-time `UNDO` pass. In **`H3` (`homework/hw3_recovery.py`)**, you implement Slide 8's textbook `STEAL + NO-FORCE` engine: **Analysis**, **forward Repeat-History `REDO`**, and **reverse-LSN `UNDO`** using `before`-images.
   - **Questions:** Answer **`Q7`** (which transaction survived restart vs. which disappeared) and **`Q8`** (how WAL `redo` restores committed writes and why uncommitted changes do not appear).
 
 ### Tips for Completing `Q1`–`Q8`
@@ -140,7 +156,7 @@ python autograder/grade.py         # Runs bounded 5.0s subprocess checks + refle
 
 ---
 
-## 7. Submission Instructions
+## 7. Submission Instructions & Academic Integrity
 
 Submit the following four files from your repository according to your course portal instructions:
 
@@ -151,11 +167,14 @@ Submit the following four files from your repository according to your course po
 
 If your instructor also requests your classroom walkthrough notebook, export it from Google Colab using **File → Download → Download `.ipynb`**.
 
-**Pre-submission checklist:**
+**Before-you-leave & pre-submission checklist (Slide 9):**
+- [ ] Worked in your own Colab copy (**File → Save a copy in Drive**) with `TODO 1`–`5` and `Q1`–`Q8` saved.
 - [ ] `python -m pytest tests/smoke -v` passes.
 - [ ] `python -m pytest tests/public -v` passes (`17/17`).
 - [ ] `python autograder/grade.py` passes all public checks and reports all three reflection questions complete.
 - [ ] No `NotImplementedError` placeholders remain in `homework/hw1_serializability.py`, `homework/hw2_deadlock.py`, or `homework/hw3_recovery.py`.
+
+**Academic integrity:** You may discuss concepts from the slides and lab experiments with classmates, but all submitted code (`homework/*.py`) and written answers (`answers/reflection.md`, `Q1`–`Q8`) must be your own work.
 
 ---
 
